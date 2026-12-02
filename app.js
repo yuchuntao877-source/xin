@@ -28,7 +28,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => (
 
 const now = new Date();
 const TODAY_KEY = ymd(now);
-const BUILD = '1.2.2';
+const BUILD = '1.2.3';
 
 const fn = (n, d = 2) => {
   const v = Number(n) || 0;
@@ -526,6 +526,29 @@ function renderHome() {
 /* ==========================================================
    渲染：交易
    ========================================================== */
+/* 持仓卡里的一行：日期 + 买/卖 + 价格数量 + 盈亏 + 截图 */
+function posTradeLine(t) {
+  const d = parseKey(t.date);
+  const day = `${d.getMonth() + 1}/${d.getDate()}`;
+  const isT = t.side === 't';
+  const main = isT
+    ? `买 ${fn(t.buy.price)}×${t.buy.qty} / 卖 ${fn(t.sell.price)}×${t.sell.qty}`
+    : `${fn(t.price)} × ${t.qty}`;
+  const pnl = t.pnl != null ? `<span class="tl-pnl num ${cls(t.pnl)}">${fsign(t.pnl, 0)}</span>` : '';
+  const shots = (t.shots || []).slice(0, 3);
+  const shotHtml = shots.length
+    ? `<span class="tl-shots">${shots.map(id => `<img src="${shotUrl(id)}" loading="lazy" decoding="async" data-view="${id}" alt="">`).join('')}</span>`
+    : '';
+  return `
+    <button class="tl" data-trade="${t.id}">
+      <span class="tl-day">${day}</span>
+      <span class="badge ${isT ? 't' : t.side}">${sideText(t.side)}</span>
+      <span class="tl-main num">${main}</span>
+      ${pnl}
+      ${shotHtml}
+    </button>`;
+}
+
 function renderTrades() {
   $('#tradeSub').textContent = trades.length
     ? `共 ${trades.length} 笔 · 累计 ${fsign(totalPnl())}`
@@ -563,19 +586,29 @@ function renderTrades() {
     const thumb = s.lastShot
       ? `<img src="${shotUrl(s.lastShot)}" loading="lazy" decoding="async" alt="">`
       : `<span class="pi-av">${esc(p.name.slice(0, 1))}</span>`;
+    const built = s.firstBuyDate ? s.firstBuyDate.replace(/-/g, '/') : '—';
+    const lines = s.sorted.map(posTradeLine).join('');
     return `
-      <button class="pi" data-stock="${esc(key)}">
-        <span class="pi-thumb">${thumb}</span>
-        <span class="pi-l">
-          <b>${esc(p.name)} <span class="code">${esc(p.code || '')}</span></b>
-          <span>${p.qty} 股${s.firstBuy != null ? ` · 建仓 ${fn(s.firstBuy)}` : ''} · 成本 ${fn(p.cost)}</span>
-        </span>
-        <span class="pi-r">
-          <b class="num ${s.sells.length ? cls(s.pnl) : ''}">${s.sells.length ? fsign(s.pnl, 0) : '—'}</b>
-          <span>已实现${s.tCount ? ` · T×${s.tCount}` : ''}</span>
-        </span>
-        <span class="chev">›</span>
-      </button>`;
+      <article class="poscard">
+        <button class="poscard-hd" data-stock="${esc(key)}">
+          <span class="pi-thumb">${thumb}</span>
+          <span class="pi-l">
+            <b>${esc(p.name)} <span class="code">${esc(p.code || '')}</span></b>
+            <span>${p.qty} 股 · 成本 ${fn(p.cost)} · 占用 ${fn(p.cost * p.qty, 0)}</span>
+          </span>
+          <span class="pi-r">
+            <b class="num ${s.sells.length ? cls(s.pnl) : ''}">${s.sells.length ? fsign(s.pnl, 0) : '—'}</b>
+            <span>已实现</span>
+          </span>
+          <span class="chev">›</span>
+        </button>
+        <div class="poscard-meta">
+          <span>建仓 ${built}</span>
+          <span>建仓价 ${s.firstBuy != null ? fn(s.firstBuy) : '—'}</span>
+          <span>共 ${s.list.length} 笔${s.tCount ? ` · T×${s.tCount}` : ''}</span>
+        </div>
+        <div class="poscard-trades">${lines}</div>
+      </article>`;
   }).join('') : '<p class="empty">当前空仓</p>';
 
   $('#posDetail').innerHTML = warnHtml + posHtml;
@@ -613,6 +646,7 @@ function stockSummary(key) {
     winRate: sells.length ? Math.round((wins / sells.length) * 100) : null,
     tCount, shots, days: byDay.size, last: sorted[0] || null, sorted,
     firstBuy: firstBuyLeg ? firstBuyLeg.price : null,
+    firstBuyDate: firstBuyLeg ? firstBuyLeg.date : null,
     lastShot: lastShotRec ? lastShotRec.shots[lastShotRec.shots.length - 1] : null
   };
 }

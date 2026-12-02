@@ -2034,6 +2034,81 @@ button, .rec, .pi, .tab, .chip, .row, .t-leg, .seg button {
 .warn-row > div + div { margin-top: 6px; }
 .warn-row b { color: var(--text); font-weight: 650; }
 
+/* ---------- 关掉页面的双击放大（看大图那个查看器不受影响） ---------- */
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+.app, .view, .scroll, .tabbar, .sheet, .sheet-body, .card, .rec, .poscard {
+  touch-action: manipulation;
+}
+
+/* ---------- 持仓卡：建仓时间 / 建仓价 / 每笔交易 / 截图 ---------- */
+.poscard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 12px;
+  contain: layout paint;
+}
+
+.poscard-hd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  transition: background .1s ease;
+}
+
+.poscard-hd:active { background: var(--surface-2); }
+
+.poscard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0 12px 10px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.poscard-trades { border-top: 1px solid var(--line); }
+
+.tl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: left;
+  transition: background .1s ease;
+}
+
+.tl:last-child { border-bottom: 0; }
+.tl:active { background: var(--surface-2); }
+
+.tl-day { flex: none; width: 32px; color: var(--text-3); font-size: var(--fs-2xs); }
+.tl-main { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.tl-pnl { flex: none; font-weight: 650; }
+
+.tl-shots { display: flex; flex: none; gap: 4px; }
+.tl-shots img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: #0b0e13;
+}
+
+
 
 
 

@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark" data-updown="cn">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f1218">
 <meta name="description" content="只记两件事：每天的心得，和每一笔买卖的心得。截图、盈亏都在本机，不上传。">
 <title>交易手记</title>
@@ -119,10 +119,11 @@
         </div>
 
         <div id="posPane" hidden>
-          <div class="card">
-            <div class="card-hd"><h2>当前持仓</h2><span class="hint">按你的买卖单推算</span></div>
-            <div id="posDetail" class="poslist"></div>
+          <div class="card-hd" style="padding:0 2px 8px">
+            <h2 style="margin:0;font-size:var(--fs-lg);font-weight:600">当前持仓</h2>
+            <span class="hint">点股票名看档案</span>
           </div>
+          <div id="posDetail" class="poslist"></div>
           <div class="stat-row">
             <div class="stat"><b class="num" id="stCount">0</b><span>持仓只数</span></div>
             <div class="stat"><b class="num" id="stCost">—</b><span>占用资金</span></div>
