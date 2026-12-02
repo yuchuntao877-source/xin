@@ -28,7 +28,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => (
 
 const now = new Date();
 const TODAY_KEY = ymd(now);
-const BUILD = '1.2.1';
+const BUILD = '1.2.2';
 
 const fn = (n, d = 2) => {
   const v = Number(n) || 0;
@@ -57,7 +57,7 @@ const calcFee = (price, qty) => {
 let trades = [];
 let reviews = {};
 let quotes = [];
-let settings = { theme: 'dark', zoom: 1, updown: 'cn', lastExport: '' };
+let settings = { theme: 'dark', zoom: 1, updown: 'cn', noteZoom: 1, lastExport: '' };
 
 const thumbUrls = new Map();   // 图片 id -> 缩略图 objectURL（列表、表单用）
 const fullUrls = new Map();    // 图片 id -> 原图 objectURL（只在看大图/裁剪时创建）
@@ -97,12 +97,12 @@ function expandLegs(list) {
   (list || []).forEach(t => {
     if (t.side === 't' && t.buy && t.sell) {
       out.push({
-        id: t.id + '#b', tradeId: t.id, date: t.date, time: t.time,
+        id: t.id + '#b', tradeId: t.id, date: t.date, time: t.time, seq: 0,
         side: 'buy', price: t.buy.price, qty: t.buy.qty, fee: t.buy.fee || 0,
         code: t.code, name: t.name
       });
       out.push({
-        id: t.id + '#s', tradeId: t.id, date: t.date, time: t.time,
+        id: t.id + '#s', tradeId: t.id, date: t.date, time: t.time, seq: 1,
         side: 'sell', price: t.sell.price, qty: t.sell.qty, fee: t.sell.fee || 0,
         code: t.code, name: t.name, pnl: t.pnl
       });
@@ -113,10 +113,17 @@ function expandLegs(list) {
   return out;
 }
 
+/* 按 日期 → 时间 → 腿序 排好：同一条 T 里永远是先买后卖 */
+function byTime(a, b) {
+  const ka = a.date + ' ' + (a.time || '') + ' ' + (a.seq == null ? 0 : a.seq);
+  const kb = b.date + ' ' + (b.time || '') + ' ' + (b.seq == null ? 0 : b.seq);
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
 function computePositions(list) {
   const map = new Map();
   expandLegs(list).slice()
-    .sort((a, b) => ((a.date + a.time) < (b.date + b.time) ? -1 : 1))
+    .sort(byTime)
     .forEach(t => {
       const key = t.code || t.name;
       const p = map.get(key) || { code: t.code, name: t.name, qty: 0, cost: 0 };
@@ -126,12 +133,32 @@ function computePositions(list) {
         p.cost = p.qty ? total / p.qty : 0;
         p.name = t.name;
       } else {
-        p.qty -= t.qty;
+        // 卖得比记录里的持仓多，说明之前的买入没记全；这里按持仓归零处理，不产生负数
+        p.qty = Math.max(0, p.qty - t.qty);
         p.name = t.name;
       }
       if (p.qty > 0.0001) map.set(key, p); else map.delete(key);
     });
   return Array.from(map.values());
+}
+
+/* 卖出数量超过已记录买入的票 —— 多半是漏记了买入，单独列出来提醒 */
+function oversoldStocks(list) {
+  const held = new Map();
+  const bad = new Map();
+  expandLegs(list).slice().sort(byTime).forEach(t => {
+    const key = t.code || t.name;
+    const q = held.get(key) || 0;
+    if (t.side === 'buy') {
+      held.set(key, q + t.qty);
+    } else {
+      if (t.qty > q + 0.0001) {
+        bad.set(key, { key, name: t.name, code: t.code, date: t.date, sold: t.qty, held: q });
+      }
+      held.set(key, Math.max(0, q - t.qty));
+    }
+  });
+  return Array.from(bad.values());
 }
 
 const dayPnl = key => trades.filter(t => t.date === key).reduce((s, t) => s + (t.pnl || 0), 0);
@@ -392,8 +419,6 @@ function tCard(g) {
       <span class="t-price num">${fn(t.price)}</span>
       <span class="t-x">×</span>
       <span class="t-qty num">${t.qty}</span>
-      ${!g.record && t.pnl != null ? `<span class="t-legpnl num ${cls(t.pnl)}">${fsign(t.pnl)}</span>` : ''}
-      <span class="t-time">${t.time || ''}</span>
     </button>`).join('');
   const tags = g.reasons.map(r => `<i>${esc(r)}</i>`).join('') + (g.mood ? `<i class="mood">${esc(g.mood)}</i>` : '');
   const head = g.record ? '一次记录 · ' : `${g.legs.length} 单 · `;
@@ -526,19 +551,24 @@ function renderTrades() {
   }).join('') : `<div class="card"><p class="empty">还没有交易记录<br><span class="hint">点右上角「＋ 记一笔」开始</span></p></div>`;
 
   const pos = computePositions(trades);
-  $('#posDetail').innerHTML = pos.length ? pos.map(p => {
+  const bad = oversoldStocks(trades);
+  const warnHtml = bad.length
+    ? `<div class="warn-row">${bad.map(b =>
+        `<div><b>${esc(b.name)}</b> 卖出 ${b.sold} 股，但只记录了买入 ${b.held} 股 —— 可能漏记了之前的买入</div>`).join('')}</div>`
+    : '';
+
+  const posHtml = pos.length ? pos.map(p => {
     const key = p.code || p.name;
     const s = stockSummary(key);
+    const thumb = s.lastShot
+      ? `<img src="${shotUrl(s.lastShot)}" loading="lazy" decoding="async" alt="">`
+      : `<span class="pi-av">${esc(p.name.slice(0, 1))}</span>`;
     return `
       <button class="pi" data-stock="${esc(key)}">
-        <span class="pi-av">${esc(p.name.slice(0, 1))}</span>
+        <span class="pi-thumb">${thumb}</span>
         <span class="pi-l">
           <b>${esc(p.name)} <span class="code">${esc(p.code || '')}</span></b>
-          <span>${p.qty} 股 · 占用 ${fn(p.cost * p.qty, 0)}</span>
-        </span>
-        <span class="pi-m">
-          <b class="num">${fn(p.cost)}</b>
-          <span>成本</span>
+          <span>${p.qty} 股${s.firstBuy != null ? ` · 建仓 ${fn(s.firstBuy)}` : ''} · 成本 ${fn(p.cost)}</span>
         </span>
         <span class="pi-r">
           <b class="num ${s.sells.length ? cls(s.pnl) : ''}">${s.sells.length ? fsign(s.pnl, 0) : '—'}</b>
@@ -547,6 +577,8 @@ function renderTrades() {
         <span class="chev">›</span>
       </button>`;
   }).join('') : '<p class="empty">当前空仓</p>';
+
+  $('#posDetail').innerHTML = warnHtml + posHtml;
 
   $('#stCount').textContent = pos.length;
   $('#stCost').textContent = fn(pos.reduce((s, p) => s + p.cost * p.qty, 0), 0);
@@ -574,10 +606,14 @@ function stockSummary(key) {
   const tCount = Array.from(byDay.values()).filter(d => d.b && d.s).length;
   const shots = [...new Set(list.flatMap(t => t.shots || []))];
   const sorted = list.slice().sort((a, b) => ((a.date + a.time) < (b.date + b.time) ? 1 : -1));
+  const firstBuyLeg = legs.filter(t => t.side === 'buy').sort(byTime)[0] || null;
+  const lastShotRec = sorted.find(t => (t.shots || []).length);
   return {
     key, list, buys, sells, pnl, wins,
     winRate: sells.length ? Math.round((wins / sells.length) * 100) : null,
-    tCount, shots, days: byDay.size, last: sorted[0] || null, sorted
+    tCount, shots, days: byDay.size, last: sorted[0] || null, sorted,
+    firstBuy: firstBuyLeg ? firstBuyLeg.price : null,
+    lastShot: lastShotRec ? lastShotRec.shots[lastShotRec.shots.length - 1] : null
   };
 }
 
@@ -878,6 +914,17 @@ function applySettings() {
 
   $('#fsRange').value = zi;
   $('#fsLabel').textContent = ['小', '标准', '大'][zi];
+
+  // 心得正文单独一档字号，不影响其它界面
+  const noteSteps = [0.86, 1, 1.14, 1.3];
+  let ni = Math.round(Number(settings.noteZoom));
+  if (!Number.isFinite(ni)) ni = 1;
+  ni = Math.min(3, Math.max(0, ni));
+  document.documentElement.style.setProperty('--note-scale', String(noteSteps[ni]));
+  const nr = $('#noteRange');
+  if (nr) nr.value = String(ni);
+  const nl = $('#noteLabel');
+  if (nl) nl.textContent = ['小', '标准', '大', '特大'][ni] + `（${Math.round(noteSteps[ni] * 100)}%）`;
 
   // 列表图片显示：宽度、高度、填充方式三个独立设置
   const boxW = Math.min(100, Math.max(50, Math.round(Number(settings.boxW) || 100)));
@@ -1627,7 +1674,7 @@ async function importBackup(file) {
     trades = Array.isArray(data.trades) ? data.trades : [];
     reviews = data.reviews && typeof data.reviews === 'object' ? data.reviews : {};
     quotes = Array.isArray(data.quotes) ? data.quotes : [];
-    settings = Object.assign({ theme: 'dark', zoom: 1, updown: 'cn', fit: 'cover', boxW: 100, boxH: 150, lastExport: '' }, data.settings || {});
+    settings = Object.assign({ theme: 'dark', zoom: 1, updown: 'cn', noteZoom: 1, fit: 'cover', boxW: 100, boxH: 150, lastExport: '' }, data.settings || {});
 
     const items = [];
     const fullMap = new Map();
@@ -2194,6 +2241,12 @@ function bindEvents() {
   $('#fsRange').addEventListener('input', e => {
     const zi = Number(e.target.value);
     settings.zoom = [0.94, 1, 1.1][zi];
+    applySettingsRaf();
+    scheduleSave();
+  });
+
+  $('#noteRange').addEventListener('input', e => {
+    settings.noteZoom = Number(e.target.value);
     applySettingsRaf();
     scheduleSave();
   });

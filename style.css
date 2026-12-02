@@ -1963,6 +1963,78 @@ button, .rec, .pi, .tab, .chip, .row, .t-leg, .seg button {
 /* 三段式：买入 / 卖出 / 做 T */
 .seg-lg button { font-size: var(--fs-md); }
 
+/* ---------- T 卡：买、卖排在同一行 ---------- */
+.t-legs {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.t-leg {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 10px;
+  gap: 6px;
+}
+
+.t-leg .t-price { font-size: var(--fs-md); }
+.t-leg .t-qty { font-size: var(--fs-sm); }
+.t-leg .badge { font-size: var(--fs-2xs); }
+
+/* ---------- 心得正文单独字号 ---------- */
+.rec-note, .ti-note {
+  font-size: calc(var(--fs-sm) * var(--note-scale, 1));
+}
+
+.note-text, .detail-note {
+  font-size: calc(var(--fs-base) * var(--note-scale, 1));
+}
+
+/* ---------- 持仓行：缩略图 + 名称 + 建仓价 ---------- */
+.pi-thumb {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+
+.pi-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pi-thumb .pi-av {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  font-size: var(--fs-md);
+}
+
+.pi-l span { line-height: 1.45; }
+
+/* ---------- 卖出多于买入时的提醒 ---------- */
+.warn-row {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 176, 32, .28);
+  background: rgba(255, 176, 32, .1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+}
+
+.warn-row > div + div { margin-top: 6px; }
+.warn-row b { color: var(--text); font-weight: 650; }
+
+
 
 
 
