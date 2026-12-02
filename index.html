@@ -35,6 +35,16 @@
       </header>
 
       <div class="scroll">
+        <div class="quick-actions">
+          <button class="btn btn-primary qa-main" data-sheet="trade">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            记一笔
+          </button>
+          <button class="btn btn-ghost qa-sub" data-sheet="note">写心得</button>
+        </div>
+
         <div class="hero">
           <div class="hero-label">今日盈亏</div>
           <div class="hero-num num" id="heroPnl">—</div>
@@ -44,7 +54,7 @@
         <div class="card" id="onboard" hidden>
           <div class="card-hd"><h2>三步开始</h2><span class="hint">第一次用看这里</span></div>
           <ol class="guide">
-            <li>点下面「＋ 记一笔」，把 K 线截图一起传上来</li>
+            <li>点上面「＋ 记一笔」，把 K 线截图一起传上来</li>
             <li>图下面写这笔为什么买、为什么卖，亏了也照写</li>
             <li>收盘后写「今日心得」，一个月后回来看自己</li>
           </ol>
@@ -62,11 +72,6 @@
             <span class="pill-num" id="noteStar">还没写</span>
           </div>
           <div id="todayNote"></div>
-        </div>
-
-        <div class="cta-row">
-          <button class="btn btn-primary" data-sheet="note">写今日心得</button>
-          <button class="btn btn-ghost" data-sheet="trade">＋ 记一笔</button>
         </div>
 
         <div class="card" style="margin-top:4px">
@@ -338,6 +343,7 @@
     <div class="seg seg-lg" id="sideSeg">
       <button class="on" data-side="buy">买入</button>
       <button data-side="sell">卖出</button>
+      <button data-side="t">做 T</button>
     </div>
 
     <div class="field-row">
@@ -358,12 +364,24 @@
 
     <div class="field-row">
       <label class="field"><span>日期</span><input type="date" id="fDate"></label>
-      <label class="field"><span>成交价</span><input id="fPrice" inputmode="decimal" placeholder="0.00"></label>
+      <label class="field"><span>手续费</span><input id="fFee" inputmode="decimal" placeholder="留空自动算（万2.5，最低5元）"></label>
     </div>
 
-    <div class="field-row">
+    <div class="field-row" id="priceQtyRow">
+      <label class="field"><span>成交价</span><input id="fPrice" inputmode="decimal" placeholder="0.00"></label>
       <label class="field"><span>数量（股）</span><input id="fQty" inputmode="numeric" placeholder="100"></label>
-      <label class="field"><span>手续费</span><input id="fFee" inputmode="decimal" placeholder="留空按万2.5估算"></label>
+    </div>
+
+    <div class="t-inputs" id="tFields" hidden>
+      <div class="field-row">
+        <label class="field"><span>T 买 · 价格</span><input id="fBuyPrice" inputmode="decimal" placeholder="0.00"></label>
+        <label class="field"><span>T 买 · 数量</span><input id="fBuyQty" inputmode="numeric" placeholder="100"></label>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>T 卖 · 价格</span><input id="fSellPrice" inputmode="decimal" placeholder="0.00"></label>
+        <label class="field"><span>T 卖 · 数量</span><input id="fSellQty" inputmode="numeric" placeholder="100"></label>
+      </div>
+      <p class="fhelp">一边买一边卖，合成一条记录；两边数量不一样时，多出来的那部分会留在持仓里</p>
     </div>
 
     <label class="field" id="pnlField" hidden><span>本次盈亏</span>
@@ -496,7 +514,7 @@
   <div class="viewer-stage" id="viewerStage">
     <img id="viewerImg" alt="">
   </div>
-  <div class="viewer-tip">双指放大 · 双击放大 · 放大后单指拖动</div>
+  <div class="viewer-tip">下滑或左右滑关闭 · 双指放大 · 单击退出</div>
 </div>
 
 <!-- ============ 裁剪 ============ -->

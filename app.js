@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /* ==========================================================
    交易手记 v1.0
@@ -28,7 +28,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => (
 
 const now = new Date();
 const TODAY_KEY = ymd(now);
-const BUILD = '1.1.3';
+const BUILD = '1.2.1';
 
 const fn = (n, d = 2) => {
   const v = Number(n) || 0;
@@ -41,8 +41,17 @@ const fsign = (n, d = 2) => {
   return (v > 0 ? '+' : v < 0 ? '-' : '') + s;
 };
 const cls = n => (n > 0 ? 'up' : n < 0 ? 'down' : '');
-const sideText = s => (s === 'buy' ? '买' : '卖');
-const sideFull = s => (s === 'buy' ? '买入' : '卖出');
+const sideText = s => (s === 'buy' ? '买' : s === 'sell' ? '卖' : 'T');
+const sideFull = s => (s === 'buy' ? '买入' : s === 'sell' ? '卖出' : '做 T');
+
+/* 手续费：万 2.5，最低 5 元（券商常见档位） */
+const FEE_RATE = 0.00025;
+const FEE_MIN = 5;
+const calcFee = (price, qty) => {
+  const raw = (Number(price) || 0) * (Number(qty) || 0) * FEE_RATE;
+  if (!raw) return 0;
+  return +Math.max(FEE_MIN, raw).toFixed(2);
+};
 
 /* ---------------- 运行期状态 ---------------- */
 let trades = [];
@@ -82,9 +91,31 @@ const ui = {
 /* ==========================================================
    计算
    ========================================================== */
+/* 一条「做 T」记录按一买一卖两条腿参与持仓推算；普通记录原样返回 */
+function expandLegs(list) {
+  const out = [];
+  (list || []).forEach(t => {
+    if (t.side === 't' && t.buy && t.sell) {
+      out.push({
+        id: t.id + '#b', tradeId: t.id, date: t.date, time: t.time,
+        side: 'buy', price: t.buy.price, qty: t.buy.qty, fee: t.buy.fee || 0,
+        code: t.code, name: t.name
+      });
+      out.push({
+        id: t.id + '#s', tradeId: t.id, date: t.date, time: t.time,
+        side: 'sell', price: t.sell.price, qty: t.sell.qty, fee: t.sell.fee || 0,
+        code: t.code, name: t.name, pnl: t.pnl
+      });
+    } else {
+      out.push(t);
+    }
+  });
+  return out;
+}
+
 function computePositions(list) {
   const map = new Map();
-  list.slice()
+  expandLegs(list).slice()
     .sort((a, b) => ((a.date + a.time) < (b.date + b.time) ? -1 : 1))
     .forEach(t => {
       const key = t.code || t.name;
@@ -258,25 +289,29 @@ async function gcImages() {
 /* ==========================================================
    渲染：今日
    ========================================================== */
+function recMedia(shots) {
+  if (!shots.length) return '';
+  // 只有一张图时不要套横向滚动容器——嵌套滚动在 iOS 上最容易掉帧
+  return `
+    <div class="rec-media">
+      ${shots.length === 1
+        ? `<img class="rec-single" src="${shotUrl(shots[0])}" loading="lazy" decoding="async" data-view="${shots[0]}" alt="">`
+        : `<div class="rec-track">${shots.map(id => `<img src="${shotUrl(id)}" loading="lazy" decoding="async" data-view="${id}" alt="">`).join('')}</div>`}
+      ${shots.length > 1 ? `<span class="rec-count">${shots.length} 张 · 左右滑</span>` : ''}
+    </div>`;
+}
+
 function recItem(t, opts = {}) {
+  if (t.side === 't' && t.buy && t.sell) return tCard(tGroups([t])[0]);
   const d = parseKey(t.date);
   const dateLabel = opts.showDate ? `${d.getMonth() + 1}月${d.getDate()}日 · ` : '';
   const pnlHtml = t.side === 'sell'
     ? `<span class="rec-pnl num ${cls(t.pnl)}">${t.pnl == null ? '—' : fsign(t.pnl)}</span>`
     : '<span class="rec-pnl" style="color:var(--text-3);font-size:var(--fs-sm)">持仓中</span>';
   const tags = (t.reasons || []).map(r => `<i>${esc(r)}</i>`).join('') + (t.mood ? `<i class="mood">${esc(t.mood)}</i>` : '');
-  const shots = t.shots || [];
-  // 只有一张图时不要套横向滚动容器——嵌套滚动在 iOS 上最容易掉帧
-  const media = shots.length ? `
-    <div class="rec-media">
-      ${shots.length === 1
-        ? `<img class="rec-single" src="${shotUrl(shots[0])}" loading="lazy" decoding="async" data-view="${shots[0]}" alt="">`
-        : `<div class="rec-track">${shots.map(id => `<img src="${shotUrl(id)}" loading="lazy" decoding="async" data-view="${id}" alt="">`).join('')}</div>`}
-      ${shots.length > 1 ? `<span class="rec-count">${shots.length} 张 · 左右滑</span>` : ''}
-    </div>` : '';
   return `
     <article class="rec" data-trade="${t.id}" role="button" tabindex="0">
-      ${media}
+      ${recMedia(t.shots || [])}
       <div class="rec-body">
         <div class="rec-meta">
           <span class="badge ${t.side}">${sideText(t.side)}</span>
@@ -286,6 +321,95 @@ function recItem(t, opts = {}) {
         </div>
         <div class="rec-sub">${dateLabel}${fn(t.price)} × ${t.qty}${t.fee ? ' · 手续费 ' + fn(t.fee) : ''}${opts.showDate ? ' · ' + t.time : ''}</div>
         <p class="rec-note ${t.note ? '' : 'muted'}">${t.note ? esc(t.note) : '（还没写心得）'}</p>
+        ${tags ? `<div class="rec-tags">${tags}</div>` : ''}
+      </div>
+    </article>`;
+}
+
+/* 把同一天、同一只票的买卖合成一组；既有买又有卖的就是「做了 T」 */
+function tGroups(list) {
+  const map = new Map();
+  const order = [];
+  list.forEach(t => {
+    // 一条「做 T」记录本身就是一组：一买一卖两条腿
+    if (t.side === 't' && t.buy && t.sell) {
+      const g = {
+        key: t.id, name: t.name, code: t.code, date: t.date, record: t,
+        legs: [
+          { id: t.id, side: 'buy', price: t.buy.price, qty: t.buy.qty, fee: t.buy.fee || 0, time: t.time, pnl: null },
+          { id: t.id, side: 'sell', price: t.sell.price, qty: t.sell.qty, fee: t.sell.fee || 0, time: t.time, pnl: t.pnl }
+        ]
+      };
+      map.set(t.id, g);
+      order.push(g);
+      return;
+    }
+    const key = (t.code || t.name) + '|' + t.date;
+    let g = map.get(key);
+    if (!g) {
+      g = { key, name: t.name, code: t.code, date: t.date, legs: [] };
+      map.set(key, g);
+      order.push(g);
+    }
+    g.legs.push(t);
+  });
+  order.forEach(g => {
+    if (g.record) {
+      const t = g.record;
+      g.isT = true;
+      g.hasPnl = t.pnl != null;
+      g.pnl = t.pnl || 0;
+      g.fee = (t.buy.fee || 0) + (t.sell.fee || 0);
+      g.netQty = t.buy.qty - t.sell.qty;
+      g.note = t.note || '';
+      g.shots = t.shots || [];
+      g.reasons = t.reasons || [];
+      g.mood = t.mood || '';
+      g.lastTime = t.time || '';
+      return;
+    }
+    g.legs.sort((a, b) => (a.time < b.time ? -1 : 1));
+    const sells = g.legs.filter(t => t.side === 'sell');
+    g.isT = g.legs.some(t => t.side === 'buy') && sells.length > 0;
+    g.hasPnl = sells.some(t => t.pnl != null);
+    g.pnl = sells.reduce((s, t) => s + (t.pnl || 0), 0);
+    g.fee = g.legs.reduce((s, t) => s + (t.fee || 0), 0);
+    g.netQty = g.legs.reduce((s, t) => s + (t.side === 'buy' ? t.qty : -t.qty), 0);
+    g.note = (g.legs.find(t => t.note) || {}).note || '';
+    g.shots = [...new Set(g.legs.flatMap(t => t.shots || []))];
+    g.reasons = [...new Set(g.legs.flatMap(t => t.reasons || []))];
+    g.mood = (g.legs.find(t => t.mood) || {}).mood || '';
+    g.lastTime = g.legs.reduce((m, t) => (t.time > m ? t.time : m), '');
+  });
+  return order.sort((a, b) => (a.lastTime < b.lastTime ? 1 : -1));
+}
+
+function tCard(g) {
+  if (!g.isT) return recItem(g.legs[0]);
+  const legs = g.legs.map(t => `
+    <button class="t-leg" data-trade="${t.id}">
+      <span class="badge ${t.side}">${sideText(t.side)}</span>
+      <span class="t-price num">${fn(t.price)}</span>
+      <span class="t-x">×</span>
+      <span class="t-qty num">${t.qty}</span>
+      ${!g.record && t.pnl != null ? `<span class="t-legpnl num ${cls(t.pnl)}">${fsign(t.pnl)}</span>` : ''}
+      <span class="t-time">${t.time || ''}</span>
+    </button>`).join('');
+  const tags = g.reasons.map(r => `<i>${esc(r)}</i>`).join('') + (g.mood ? `<i class="mood">${esc(g.mood)}</i>` : '');
+  const head = g.record ? '一次记录 · ' : `${g.legs.length} 单 · `;
+  return `
+    <article class="rec rec-t" data-trade="${g.legs[0].id}" role="button" tabindex="0">
+      ${recMedia(g.shots)}
+      <div class="rec-body">
+        <div class="rec-meta">
+          <span class="badge t">T</span>
+          <span class="rec-name">${esc(g.name)}</span>
+          <span class="code">${esc(g.code || '')}</span>
+          <span class="rec-pnl num ${g.hasPnl ? cls(g.pnl) : ''}">${g.hasPnl ? fsign(g.pnl) : '—'}</span>
+        </div>
+        <div class="t-legs">${legs}</div>
+        <div class="rec-sub">${head}手续费合计 ${fn(g.fee)}${g.netQty ? '' : ' · 已对冲'}</div>
+        <p class="rec-note ${g.note ? '' : 'muted'}">${g.note ? esc(g.note) : '（这笔 T 没写下单心得）'}</p>
         ${tags ? `<div class="rec-tags">${tags}</div>` : ''}
       </div>
     </article>`;
@@ -316,15 +440,17 @@ function renderHome() {
   const hero = $('#heroPnl');
   hero.textContent = today.length ? fsign(pnl) : '—';
   hero.className = 'hero-num num ' + (today.length ? cls(pnl) : '');
-  const fee = today.reduce((s, t) => s + (t.fee || 0), 0);
-  const sells = today.filter(t => t.side === 'sell').length;
+  const todayLegs = expandLegs(today);
+  const fee = todayLegs.reduce((s, t) => s + (t.fee || 0), 0);
+  const sells = todayLegs.filter(t => t.side === 'sell').length;
+  const tCount = tGroups(today).filter(g => g.isT).length;
   $('#heroMeta').textContent = today.length
-    ? `${today.length} 笔 · 卖出 ${sells} 笔 · 手续费 ${fn(fee)}`
+    ? `${today.length} 笔${tCount ? `（${tCount} 次 T）` : ''} · 卖出 ${sells} 笔 · 手续费 ${fn(fee)}`
     : '今天还没有交易记录';
 
   $('#todayTrades').innerHTML = today.length
-    ? today.slice().sort((a, b) => (a.time < b.time ? 1 : -1)).map(t => recItem(t)).join('')
-    : '<p class="empty">点下面的「记一笔」开始</p>';
+    ? tGroups(today).map(tCard).join('')
+    : '<p class="empty">点上面的「＋ 记一笔」开始</p>';
 
   const empty = !trades.length && !Object.keys(reviews).length;
   $('#onboard').hidden = !empty;
@@ -389,20 +515,38 @@ function renderTrades() {
     const p = dayPnl(key);
     const dt = parseKey(key);
     const label = key === TODAY_KEY ? '今天' : `${dt.getMonth() + 1}月${dt.getDate()}日`;
+    const cards = tGroups(list);
+    const tCount = cards.filter(g => g.isT).length;
     return `
       <div class="day-hd">
-        <span>${label} ${WEEK[dt.getDay()]} · ${list.length} 笔</span>
+        <span>${label} ${WEEK[dt.getDay()]} · ${list.length} 笔${tCount ? ` · ${tCount} 次 T` : ''}</span>
         <b class="num ${cls(p)}">${fsign(p)}</b>
       </div>
-      <div class="reclist">${list.map(t => recItem(t)).join('')}</div>`;
+      <div class="reclist">${cards.map(tCard).join('')}</div>`;
   }).join('') : `<div class="card"><p class="empty">还没有交易记录<br><span class="hint">点右上角「＋ 记一笔」开始</span></p></div>`;
 
   const pos = computePositions(trades);
-  $('#posDetail').innerHTML = pos.length ? pos.map(p => `
-    <div class="pi">
-      <div class="pi-l"><b>${esc(p.name)}</b><span>${esc(p.code || '')} · ${p.qty} 股</span></div>
-      <div class="pi-r"><b class="num">${fn(p.cost)}</b><span>摊薄成本</span></div>
-    </div>`).join('') : '<p class="empty">当前空仓</p>';
+  $('#posDetail').innerHTML = pos.length ? pos.map(p => {
+    const key = p.code || p.name;
+    const s = stockSummary(key);
+    return `
+      <button class="pi" data-stock="${esc(key)}">
+        <span class="pi-av">${esc(p.name.slice(0, 1))}</span>
+        <span class="pi-l">
+          <b>${esc(p.name)} <span class="code">${esc(p.code || '')}</span></b>
+          <span>${p.qty} 股 · 占用 ${fn(p.cost * p.qty, 0)}</span>
+        </span>
+        <span class="pi-m">
+          <b class="num">${fn(p.cost)}</b>
+          <span>成本</span>
+        </span>
+        <span class="pi-r">
+          <b class="num ${s.sells.length ? cls(s.pnl) : ''}">${s.sells.length ? fsign(s.pnl, 0) : '—'}</b>
+          <span>已实现${s.tCount ? ` · T×${s.tCount}` : ''}</span>
+        </span>
+        <span class="chev">›</span>
+      </button>`;
+  }).join('') : '<p class="empty">当前空仓</p>';
 
   $('#stCount').textContent = pos.length;
   $('#stCost').textContent = fn(pos.reduce((s, p) => s + p.cost * p.qty, 0), 0);
@@ -411,6 +555,30 @@ function renderTrades() {
   $('#stPnl').className = 'num ' + cls(tp);
 
   renderStockPane();
+}
+
+/* 一只票的汇总：笔数、胜率、做 T 次数、截图、最近一笔 */
+function stockSummary(key) {
+  const list = trades.filter(t => (t.code || t.name) === key);
+  const legs = expandLegs(list);
+  const buys = legs.filter(t => t.side === 'buy');
+  const sells = legs.filter(t => t.side === 'sell');
+  const pnl = list.reduce((s, t) => s + (t.pnl || 0), 0);
+  const wins = sells.filter(t => (t.pnl || 0) > 0).length;
+  const byDay = new Map();
+  legs.forEach(t => {
+    const d = byDay.get(t.date) || { b: 0, s: 0 };
+    if (t.side === 'buy') d.b++; else d.s++;
+    byDay.set(t.date, d);
+  });
+  const tCount = Array.from(byDay.values()).filter(d => d.b && d.s).length;
+  const shots = [...new Set(list.flatMap(t => t.shots || []))];
+  const sorted = list.slice().sort((a, b) => ((a.date + a.time) < (b.date + b.time) ? 1 : -1));
+  return {
+    key, list, buys, sells, pnl, wins,
+    winRate: sells.length ? Math.round((wins / sells.length) * 100) : null,
+    tCount, shots, days: byDay.size, last: sorted[0] || null, sorted
+  };
 }
 
 function stockGroups() {
@@ -452,29 +620,66 @@ function renderStockPane() {
 function openStock(key) {
   const g = stockGroups().find(x => x.key === key);
   if (!g) return;
+  const s = stockSummary(key);
+  const pos = computePositions(trades).find(p => (p.code || p.name) === key);
   $('#stockTitle').textContent = g.name;
 
-  const sells = g.sells.length;
-  const winRate = sells ? Math.round((g.wins / sells) * 100) + '%' : '—';
-  const timeline = g.list.map(t => recItem(t, { showDate: true })).join('');
+  const winRate = s.winRate == null ? '—' : s.winRate + '%';
+  const lastText = s.last
+    ? `${parseKey(s.last.date).getMonth() + 1}月${parseKey(s.last.date).getDate()}日 ` +
+      (s.last.side === 't'
+        ? `做 T 买 ${fn(s.last.buy.price)} / 卖 ${fn(s.last.sell.price)}`
+        : `${sideText(s.last.side)} ${fn(s.last.price)} × ${s.last.qty}`)
+    : '—';
+
+  const posHtml = pos
+    ? `<div class="pos-brief">
+         <div><b class="num">${pos.qty}</b><span>持仓股数</span></div>
+         <div><b class="num">${fn(pos.cost)}</b><span>摊薄成本</span></div>
+         <div><b class="num">${fn(pos.cost * pos.qty, 0)}</b><span>占用资金</span></div>
+       </div>`
+    : `<p class="hint" style="margin:12px 0 0">当前已清仓（累计已实现 ${fsign(s.pnl, 0)}）</p>`;
+
+  const wall = s.shots.length
+    ? `<div class="wall">${s.shots.slice(-6).reverse().map(id =>
+        `<img src="${shotUrl(id)}" loading="lazy" decoding="async" data-view="${id}" alt="">`).join('')}
+       </div>`
+    : `<p class="hint" style="margin:12px 0 0">这只票还没有 K 线截图，记一笔时传几张就能在这里回看</p>`;
 
   $('#stockBody').innerHTML = `
-    <div class="card" style="margin:0">
+    <div class="card stock-hero" style="margin:0">
       <div class="ti-head">
         <span class="ti-name" style="font-size:var(--fs-xl)">${esc(g.name)}</span>
         <span class="code">${esc(g.code || '')}</span>
+        ${pos ? '<span class="tag-held">持仓中</span>' : ''}
       </div>
       <div class="stat-row" style="margin:12px 0 0">
-        <div class="stat"><b class="num ${cls(g.pnl)}">${fsign(g.pnl, 0)}</b><span>累计盈亏</span></div>
-        <div class="stat"><b class="num">${g.list.length}</b><span>交易笔数</span></div>
+        <div class="stat"><b class="num ${cls(s.pnl)}">${fsign(s.pnl, 0)}</b><span>累计盈亏</span></div>
         <div class="stat"><b class="num">${winRate}</b><span>卖出胜率</span></div>
+        <div class="stat"><b class="num">${s.tCount ? 'T×' + s.tCount : '0'}</b><span>做 T 次数</span></div>
+      </div>
+      ${posHtml}
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>K 线截图</h2><span class="hint">${s.shots.length} 张 · 点开看大图</span></div>
+      ${wall}
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><h2>交易概况</h2><span class="hint">按买卖单推算</span></div>
+      <div class="kv">
+        <div><span>交易笔数</span><b class="num">${s.list.length} 笔（买 ${s.buys.length} / 卖 ${s.sells.length}）</b></div>
+        <div><span>交易日数</span><b class="num">${s.days} 天</b></div>
+        <div><span>最近一笔</span><b class="num">${esc(lastText)}</b></div>
       </div>
     </div>
-    <div class="card-hd" style="padding:2px 2px 0">
+
+    <div class="card-hd" style="padding:2px 2px 8px">
       <h2 style="margin:0;font-size:var(--fs-lg);font-weight:600">买卖与心得</h2>
       <span class="hint">共 ${g.list.length} 条</span>
     </div>
-    <div class="reclist">${timeline}</div>`;
+    <div class="reclist">${g.list.map(t => recItem(t, { showDate: true })).join('')}</div>`;
   openSheet('stock');
 }
 
@@ -726,7 +931,9 @@ const zoom = { scale: 1, tx: 0, ty: 0 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function applyZoom() {
-  $('#viewerImg').style.transform = `translate(${zoom.tx}px, ${zoom.ty}px) scale(${zoom.scale})`;
+  const img = $('#viewerImg');
+  img.style.transform = `translate(${zoom.tx}px, ${zoom.ty}px) scale(${zoom.scale})`;
+  if (zoom.scale <= 1.02) img.style.opacity = '';
 }
 
 function clampPan() {
@@ -757,6 +964,9 @@ async function openViewer(id) {
 }
 
 function closeViewer() {
+  const img = $('#viewerImg');
+  img.style.transition = '';
+  img.style.opacity = '';
   $('#viewer').classList.remove('show');
   $('#viewer').setAttribute('aria-hidden', 'true');
   resetZoom();
@@ -960,23 +1170,51 @@ function showFatal(msg) {
 /* ==========================================================
    交易表单
    ========================================================== */
+/* 买 / 卖 / 做 T 三种模式切换时，显示对应的输入框 */
+function syncSideFields() {
+  const isT = ui.side === 't';
+  const isSell = ui.side === 'sell';
+  const pq = $('#priceQtyRow');
+  const tf = $('#tFields');
+  if (pq) pq.hidden = isT;
+  if (tf) tf.hidden = !isT;
+  $('#pnlField').hidden = !(isSell || isT);
+  $('#fFee').placeholder = isT ? '留空自动算（两边各万2.5，最低5元）' : '留空自动算（万2.5，最低5元）';
+}
+
 function openTradeForm(trade) {
   ui.editingId = trade ? trade.id : null;
   ui.side = trade ? trade.side : 'buy';
 
   $('#tradeTitle').textContent = trade ? '编辑这笔' : '记一笔';
   $$('#sideSeg button').forEach(b => b.classList.toggle('on', b.dataset.side === ui.side));
-  $('#pnlField').hidden = ui.side !== 'sell';
 
   $('#fName').value = trade ? trade.name : '';
   $('#fCode').value = trade ? (trade.code || '') : '';
   $('#fDate').value = trade ? trade.date : TODAY_KEY;
-  $('#fPrice').value = trade ? trade.price : '';
-  $('#fQty').value = trade ? trade.qty : '';
-  $('#fFee').value = trade ? trade.fee : '';
-  $('#fPnl').value = trade && trade.pnl != null ? trade.pnl : '';
   $('#fNote').value = trade ? trade.note : '';
   $('#fPnlHint').textContent = '';
+
+  const isT = !!(trade && trade.side === 't' && trade.buy && trade.sell);
+  if (isT) {
+    $('#fBuyPrice').value = trade.buy.price;
+    $('#fBuyQty').value = trade.buy.qty;
+    $('#fSellPrice').value = trade.sell.price;
+    $('#fSellQty').value = trade.sell.qty;
+    $('#fPrice').value = '';
+    $('#fQty').value = '';
+    $('#fFee').value = +((trade.buy.fee || 0) + (trade.sell.fee || 0)).toFixed(2);
+  } else {
+    $('#fBuyPrice').value = '';
+    $('#fBuyQty').value = '';
+    $('#fSellPrice').value = '';
+    $('#fSellQty').value = '';
+    $('#fPrice').value = trade ? trade.price : '';
+    $('#fQty').value = trade ? trade.qty : '';
+    $('#fFee').value = trade ? trade.fee : '';
+  }
+  $('#fPnl').value = trade && trade.pnl != null ? trade.pnl : '';
+  ui.pnlManual = !!(trade && trade.pnl != null);
 
   const reasons = trade ? (trade.reasons || []) : [];
   const mood = trade ? trade.mood : '';
@@ -985,12 +1223,34 @@ function openTradeForm(trade) {
 
   ui.draftShots = trade ? (trade.shots || []).slice() : [];
   renderShots('#fShots', ui.draftShots, 'draft');
+  syncSideFields();
   updatePnlHint();
   openSheet('trade');
 }
 
 function updatePnlHint() {
   const hint = $('#fPnlHint');
+  if (!hint) return;
+
+  /* 做 T：一买一卖的差价，减掉两边手续费 */
+  if (ui.side === 't') {
+    const bp = parseFloat($('#fBuyPrice').value);
+    const bq = parseInt($('#fBuyQty').value, 10);
+    const sp = parseFloat($('#fSellPrice').value);
+    const sq = parseInt($('#fSellQty').value, 10);
+    if (bp > 0 && sp > 0 && bq > 0 && sq > 0) {
+      const matched = Math.min(bq, sq);
+      const feeRaw = parseFloat($('#fFee').value);
+      const fee = Number.isFinite(feeRaw) ? feeRaw : +(calcFee(bp, bq) + calcFee(sp, sq)).toFixed(2);
+      const est = (sp - bp) * matched - fee;
+      hint.textContent = `价差 ${fn(sp - bp)} × ${matched} 股 − 手续费 ${fn(fee)} = ${fsign(est)}`;
+      if (!ui.pnlManual) $('#fPnl').value = est.toFixed(2);
+    } else {
+      hint.textContent = '填上买入价/数量和卖出价/数量，自动算这次 T 赚多少';
+    }
+    return;
+  }
+
   if (ui.side !== 'sell') {
     hint.textContent = '';
     return;
@@ -1003,10 +1263,10 @@ function updatePnlHint() {
     .find(p => (code && p.code === code) || (!code && p.name === name));
   if (pos && price > 0 && qty > 0) {
     const feeRaw = parseFloat($('#fFee').value);
-    const fee = Number.isFinite(feeRaw) ? feeRaw : price * qty * 0.00025;
+    const fee = Number.isFinite(feeRaw) ? feeRaw : calcFee(price, qty);
     const est = (price - pos.cost) * qty - fee;
-    hint.textContent = `按成本 ${fn(pos.cost)} 估算：${fsign(est)}`;
-    if (!$('#fPnl').value) $('#fPnl').value = est.toFixed(2);
+    hint.textContent = `按成本 ${fn(pos.cost)} 估算：${fsign(est)}（手续费 ${fn(fee)}）`;
+    if (!ui.pnlManual) $('#fPnl').value = est.toFixed(2);
   } else {
     hint.textContent = '没有对应买入记录，直接填金额';
   }
@@ -1022,33 +1282,66 @@ function updatePnlHintSoon() {
 async function saveTrade() {
   const name = $('#fName').value.trim();
   const code = $('#fCode').value.trim();
-  const price = parseFloat($('#fPrice').value);
-  const qty = parseInt($('#fQty').value, 10);
   if (!name) return toast('股票名称填一下');
-  if (!(price > 0)) return toast('成交价要大于 0');
-  if (!(qty > 0)) return toast('数量要大于 0');
 
-  const feeRaw = parseFloat($('#fFee').value);
-  const fee = Number.isFinite(feeRaw) ? feeRaw : +(price * qty * 0.00025).toFixed(2);
-  const pnlRaw = parseFloat($('#fPnl').value);
   const reasons = $$('[data-multi="reason"] .chip.on').map(c => c.dataset.val);
   const moodEl = $('[data-single="mood"] .chip.on');
   const mood = moodEl ? moodEl.dataset.val : '';
-
   const date = $('#fDate').value || TODAY_KEY;
   const time = date === TODAY_KEY ? `${pad(now.getHours())}:${pad(now.getMinutes())}` : '12:00';
+  const pnlRaw = parseFloat($('#fPnl').value);
 
-  const data = {
-    name, code, side: ui.side, price, qty, fee, date, time,
-    pnl: ui.side === 'sell' && Number.isFinite(pnlRaw) ? pnlRaw : null,
-    note: $('#fNote').value.trim(),
-    reasons, mood,
-    shots: ui.draftShots.slice()
-  };
+  let data;
+  if (ui.side === 't') {
+    const bp = parseFloat($('#fBuyPrice').value);
+    const bq = parseInt($('#fBuyQty').value, 10);
+    const sp = parseFloat($('#fSellPrice').value);
+    const sq = parseInt($('#fSellQty').value, 10);
+    if (!(bp > 0)) return toast('T 买入价要大于 0');
+    if (!(bq > 0)) return toast('T 买入数量要大于 0');
+    if (!(sp > 0)) return toast('T 卖出价要大于 0');
+    if (!(sq > 0)) return toast('T 卖出数量要大于 0');
+
+    const autoB = calcFee(bp, bq);
+    const autoS = calcFee(sp, sq);
+    const feeRaw = parseFloat($('#fFee').value);
+    const feeTotal = Number.isFinite(feeRaw) ? feeRaw : +(autoB + autoS).toFixed(2);
+    const scale = (autoB + autoS) ? feeTotal / (autoB + autoS) : 0;
+    const bFee = +(autoB * scale).toFixed(2);
+    const sFee = +(feeTotal - bFee).toFixed(2);
+    const matched = Math.min(bq, sq);
+    const pnl = Number.isFinite(pnlRaw) ? pnlRaw : +((sp - bp) * matched - feeTotal).toFixed(2);
+
+    data = {
+      name, code, side: 't', date, time,
+      buy: { price: bp, qty: bq, fee: bFee },
+      sell: { price: sp, qty: sq, fee: sFee },
+      pnl,
+      note: $('#fNote').value.trim(),
+      reasons, mood,
+      shots: ui.draftShots.slice()
+    };
+  } else {
+    const price = parseFloat($('#fPrice').value);
+    const qty = parseInt($('#fQty').value, 10);
+    if (!(price > 0)) return toast('成交价要大于 0');
+    if (!(qty > 0)) return toast('数量要大于 0');
+
+    const feeRaw = parseFloat($('#fFee').value);
+    const fee = Number.isFinite(feeRaw) ? feeRaw : calcFee(price, qty);
+
+    data = {
+      name, code, side: ui.side, price, qty, fee, date, time,
+      pnl: ui.side === 'sell' && Number.isFinite(pnlRaw) ? pnlRaw : null,
+      note: $('#fNote').value.trim(),
+      reasons, mood,
+      shots: ui.draftShots.slice()
+    };
+  }
 
   if (ui.editingId) {
-    const t = trades.find(x => x.id === ui.editingId);
-    if (t) Object.assign(t, data);
+    const i = trades.findIndex(x => x.id === ui.editingId);
+    if (i >= 0) trades[i] = { ...data, id: trades[i].id };
     toast('已保存修改');
   } else {
     trades.unshift({ id: 'n' + Date.now(), ...data });
@@ -1071,11 +1364,14 @@ function paintStars() {
 function renderChecks(key) {
   const rv = reviews[key] || {};
   const list = trades.filter(t => t.date === key);
+  const label = t => (t.side === 't'
+    ? `做 T ${esc(t.name)} 买 ${fn(t.buy.price)} × ${t.buy.qty} / 卖 ${fn(t.sell.price)} × ${t.sell.qty}`
+    : `${sideFull(t.side)} ${esc(t.name)} ${fn(t.price)} × ${t.qty}`);
   $('#revTrades').innerHTML = list.length
     ? list.map(t => `
         <label class="ck">
           <input type="checkbox" data-ck="${t.id}" ${(rv.checks || []).includes(t.id) ? 'checked' : ''}>
-          <span class="ck-name">${sideFull(t.side)} ${esc(t.name)} ${fn(t.price)} × ${t.qty}</span>
+          <span class="ck-name">${label(t)}</span>
           <span class="num ${t.pnl != null ? cls(t.pnl) : ''}">${t.pnl != null ? fsign(t.pnl) : ''}</span>
         </label>`).join('')
     : '<p class="empty">这天没有交易记录</p>';
@@ -1122,25 +1418,48 @@ function openDetail(id) {
   const t = trades.find(x => x.id === id);
   if (!t) return;
   ui.editingId = t.id;
-  const rows = [
-    ['方向', sideFull(t.side)],
-    ['时间', `${t.date} ${t.time}`],
-    ['成交价', fn(t.price)],
-    ['数量', `${t.qty} 股`],
-    ['成交金额', fn(t.price * t.qty)],
-    ['手续费', fn(t.fee)],
-    ['本次盈亏', t.pnl == null ? '—' : fsign(t.pnl)],
-    ['理由', (t.reasons || []).length ? t.reasons.join('、') : '—'],
-    ['心态', t.mood || '—']
-  ];
+
+  let badge = `<span class="badge ${t.side}">${sideText(t.side)}</span>`;
+  let rows;
+  if (t.side === 't' && t.buy && t.sell) {
+    const fee = (t.buy.fee || 0) + (t.sell.fee || 0);
+    const diff = t.sell.price - t.buy.price;
+    badge = '<span class="badge t">T</span>';
+    rows = [
+      ['类型', '做 T（同一天一买一卖）'],
+      ['时间', `${t.date} ${t.time}`],
+      ['T 买', `${fn(t.buy.price)} × ${t.buy.qty}`],
+      ['T 卖', `${fn(t.sell.price)} × ${t.sell.qty}`],
+      ['价差', `${diff >= 0 ? '+' : ''}${diff.toFixed(2)} 元/股`],
+      ['买入金额', fn(t.buy.price * t.buy.qty)],
+      ['卖出金额', fn(t.sell.price * t.sell.qty)],
+      ['手续费', fn(fee)],
+      ['本次盈亏', t.pnl == null ? '—' : fsign(t.pnl)],
+      ['理由', (t.reasons || []).length ? t.reasons.join('、') : '—'],
+      ['心态', t.mood || '—']
+    ];
+  } else {
+    rows = [
+      ['方向', sideFull(t.side)],
+      ['时间', `${t.date} ${t.time}`],
+      ['成交价', fn(t.price)],
+      ['数量', `${t.qty} 股`],
+      ['成交金额', fn(t.price * t.qty)],
+      ['手续费', fn(t.fee)],
+      ['本次盈亏', t.pnl == null ? '—' : fsign(t.pnl)],
+      ['理由', (t.reasons || []).length ? t.reasons.join('、') : '—'],
+      ['心态', t.mood || '—']
+    ];
+  }
+
   const shots = t.shots || [];
   $('#detailBody').innerHTML = `
     ${shots.length ? `<div class="detail-shots">${shots.map(s => `<img src="${shotUrl(s)}" loading="lazy" decoding="async" data-view="${s}" alt="">`).join('')}</div>` : ''}
     <div class="rec-meta">
-      <span class="badge ${t.side}">${sideText(t.side)}</span>
+      ${badge}
       <span class="rec-name" style="font-size:var(--fs-xl)">${esc(t.name)}</span>
       <span class="code">${esc(t.code || '')}</span>
-      ${t.side === 'sell' ? `<span class="rec-pnl num ${cls(t.pnl)}">${t.pnl == null ? '—' : fsign(t.pnl)}</span>` : ''}
+      ${t.pnl != null ? `<span class="rec-pnl num ${cls(t.pnl)}">${fsign(t.pnl)}</span>` : ''}
     </div>
     <div class="detail-note">${t.note ? esc(t.note) : '（这笔没写心得）'}</div>
     <div class="dl">${rows.map(([k, v]) => `<div class="dl-row"><span>${k}</span><b class="${k === '本次盈亏' ? cls(t.pnl) : ''}">${v}</b></div>`).join('')}</div>
@@ -1152,7 +1471,10 @@ function openDetail(id) {
 function deleteTrade(id) {
   const t = trades.find(x => x.id === id);
   if (!t) return;
-  if (!confirm(`删除「${t.name} ${fn(t.price)} × ${t.qty}」这笔记录？`)) return;
+  const what = t.side === 't'
+    ? `做 T ${t.name}（买 ${fn(t.buy.price)} × ${t.buy.qty} / 卖 ${fn(t.sell.price)} × ${t.sell.qty}）`
+    : `${t.name} ${fn(t.price)} × ${t.qty}`;
+  if (!confirm(`删除「${what}」这笔记录？`)) return;
   trades = trades.filter(x => x.id !== id);
   closeSheet();
   renderAll();
@@ -1402,28 +1724,57 @@ function bindEvents() {
     closeCropper();
   });
 
-  /* ---- 大图缩放手势 ---- */
+  /* ---- 大图：双指缩放 / 拖动 / 下滑或横滑关闭 / 单击关闭 ---- */
   const vStage = $('#viewerStage');
+  const vImg = $('#viewerImg');
   const pts = new Map();
   let pinchStart = 0;
   let pinchBase = 1;
   let dragStart = null;
   let dragging = false;
+  let dragDx = 0;
+  let dragDy = 0;
   let suppressClick = false;
-  let lastTap = 0;
-  let lastTapPos = { x: 0, y: 0 };
+
+  const setImgTransform = extra => {
+    const dx = zoom.tx + (extra ? extra.dx : 0);
+    const dy = zoom.ty + (extra ? extra.dy : 0);
+    vImg.style.transform = `translate(${dx}px, ${dy}px) scale(${zoom.scale})`;
+    if (extra && extra.fade != null) vImg.style.opacity = String(extra.fade);
+  };
+
+  const springBack = () => {
+    vImg.style.transition = 'transform .2s cubic-bezier(.2, .8, .3, 1), opacity .2s';
+    dragDx = 0;
+    dragDy = 0;
+    vImg.style.opacity = '';
+    setImgTransform();
+    setTimeout(() => { vImg.style.transition = ''; }, 220);
+  };
+
+  const dismissBy = (dx, dy) => {
+    vImg.style.transition = 'transform .18s ease-out, opacity .18s ease-out';
+    vImg.style.transform = `translate(${zoom.tx + dx * 2}px, ${zoom.ty + dy * 2}px) scale(.92)`;
+    vImg.style.opacity = '0';
+    setTimeout(closeViewer, 170);
+  };
 
   vStage.addEventListener('pointerdown', e => {
-    vStage.setPointerCapture(e.pointerId);
+    try { vStage.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    vImg.style.transition = 'none';
     if (pts.size === 2) {
       const [a, b] = Array.from(pts.values());
       pinchStart = Math.hypot(a.x - b.x, a.y - b.y) || 1;
       pinchBase = zoom.scale;
+      dragDx = 0;
+      dragDy = 0;
     }
     if (pts.size === 1) {
       dragStart = { x: e.clientX, y: e.clientY, tx: zoom.tx, ty: zoom.ty };
       dragging = false;
+      dragDx = 0;
+      dragDy = 0;
     }
   });
 
@@ -1436,7 +1787,7 @@ function bindEvents() {
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       zoom.scale = clamp(pinchBase * (d / pinchStart), 1, 6);
       clampPan();
-      applyZoom();
+      setImgTransform();
       return;
     }
 
@@ -1444,11 +1795,19 @@ function bindEvents() {
       const dx = e.clientX - dragStart.x;
       const dy = e.clientY - dragStart.y;
       if (Math.abs(dx) + Math.abs(dy) > 6) dragging = true;
-      if (dragging && zoom.scale > 1) {
+      if (!dragging) return;
+
+      if (zoom.scale > 1.05) {
         zoom.tx = dragStart.tx + dx;
         zoom.ty = dragStart.ty + dy;
         clampPan();
-        applyZoom();
+        setImgTransform();
+      } else {
+        // 原始比例：图片跟着手指走，松手够远就关掉
+        dragDx = dx;
+        dragDy = dy;
+        const dist = Math.hypot(dx, dy);
+        setImgTransform({ dx, dy, fade: Math.max(.35, 1 - dist / 520) });
       }
     }
   });
@@ -1464,29 +1823,26 @@ function bindEvents() {
     if (pts.size > 0) return;
 
     const moved = dragging;
+    const dx = dragDx;
+    const dy = dragDy;
     dragStart = null;
     dragging = false;
-    if (moved) {
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 60);
+
+    if (!moved) {
+      // 轻点：放大状态先还原，原始比例直接退出
+      if (zoom.scale > 1.05) resetZoom();
+      else closeViewer();
+      return;
     }
 
-    const t = Date.now();
-    if (!moved && t - lastTap < 320 &&
-        Math.abs(e.clientX - lastTapPos.x) < 36 && Math.abs(e.clientY - lastTapPos.y) < 36) {
-      if (zoom.scale > 1.2) {
-        resetZoom();
-      } else {
-        zoom.scale = 2.6;
-        zoom.tx = 0;
-        zoom.ty = 0;
-        applyZoom();
-      }
-      lastTap = 0;
-    } else {
-      lastTap = t;
-      lastTapPos = { x: e.clientX, y: e.clientY };
-    }
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 80);
+
+    if (zoom.scale > 1.05) { springBack(); return; }
+
+    const dist = Math.hypot(dx, dy);
+    if (dist > 110) dismissBy(dx, dy);
+    else springBack();
   };
 
   vStage.addEventListener('pointerup', endPointer);
@@ -1611,16 +1967,17 @@ function bindEvents() {
   $('#cropCancel').addEventListener('click', closeCropper);
   $('#cropDone').addEventListener('click', applyCrop);
 
-  // 买 / 卖
+  // 买 / 卖 / 做 T
   $$('#sideSeg button').forEach(b => b.addEventListener('click', () => {
     ui.side = b.dataset.side;
     $$('#sideSeg button').forEach(x => x.classList.toggle('on', x === b));
-    $('#pnlField').hidden = ui.side !== 'sell';
+    syncSideFields();
     updatePnlHint();
   }));
 
-  ['#fCode', '#fName', '#fPrice', '#fQty', '#fFee'].forEach(sel => {
-    $(sel).addEventListener('input', updatePnlHintSoon);
+  ['#fCode', '#fName', '#fPrice', '#fQty', '#fFee', '#fBuyPrice', '#fBuyQty', '#fSellPrice', '#fSellQty'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.addEventListener('input', updatePnlHintSoon);
   });
 
   $('#busyCancel').addEventListener('click', () => {
@@ -1737,6 +2094,7 @@ function bindEvents() {
 
   // 保存
   $('#saveTrade').addEventListener('click', saveTrade);
+  $('#fPnl').addEventListener('input', () => { ui.pnlManual = true; });
   $('#saveNote').addEventListener('click', saveNote);
   $('#saveQuote').addEventListener('click', saveQuote);
   $('#delQuote').addEventListener('click', deleteQuote);
@@ -1745,7 +2103,7 @@ function bindEvents() {
   $('#editTrade').addEventListener('click', () => {
     const t = trades.find(x => x.id === ui.editingId);
     closeSheet();
-    if (t) setTimeout(() => openTradeForm(t), 220);
+    if (t) setTimeout(() => openTradeForm(t), 140);
   });
 
   // 心得 / 语录
@@ -1763,7 +2121,7 @@ function bindEvents() {
     const sk = e.target.closest('[data-stock]');
     if (sk) {
       const key = sk.dataset.stock;
-      if (ui.sheet) { closeSheet(); setTimeout(() => openStock(key), 220); }
+      if (ui.sheet) { closeSheet(); setTimeout(() => openStock(key), 140); }
       else openStock(key);
       return;
     }

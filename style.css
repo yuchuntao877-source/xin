@@ -1695,4 +1695,274 @@ textarea { resize: none; }
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
+/* ==========================================================
+   1.2 改进：顶部快捷操作 / T 单合并 / 持仓详情 / 大图手势
+   ========================================================== */
+
+/* 手感：去掉点击延迟和灰色高亮，按下立刻有反馈 */
+button, .rec, .pi, .tab, .chip, .row, .t-leg, .seg button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn { transition: transform .1s ease, filter .12s ease, box-shadow .12s ease; }
+.btn:active { transform: scale(.968); filter: brightness(.94); }
+
+/* ---------- 顶部「记一笔」 ---------- */
+.quick-actions {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  gap: 9px;
+  padding: 2px 0 8px;
+  margin-bottom: 6px;
+  background: linear-gradient(var(--bg) 72%, transparent);
+}
+
+.quick-actions .qa-main {
+  flex: 1 1 auto;
+  height: 50px;
+  border-radius: 15px;
+  font-size: var(--fs-lg);
+  letter-spacing: .02em;
+  background: linear-gradient(135deg, var(--brand), #6a7cff 62%, #8b6dff);
+  box-shadow: 0 12px 26px -12px rgba(76, 141, 255, .9), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+
+.quick-actions .qa-main svg { width: 17px; height: 17px; }
+
+.quick-actions .qa-sub {
+  flex: 0 0 94px;
+  height: 50px;
+  border-radius: 15px;
+  font-weight: 600;
+  background: var(--surface-2);
+}
+
+/* ---------- 做了 T 的那张卡 ---------- */
+.rec-t .badge.t {
+  background: linear-gradient(135deg, #7b61ff, var(--brand));
+  color: #fff;
+  letter-spacing: .04em;
+}
+
+.t-legs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 9px 0 2px;
+}
+
+.t-leg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: left;
+  transition: background .1s ease;
+}
+
+.t-leg:active { background: var(--surface-3); }
+
+.t-leg .badge { flex: none; }
+.t-price { color: var(--text); font-weight: 650; }
+.t-x { color: var(--text-3); font-size: var(--fs-2xs); }
+.t-qty { color: var(--text-2); }
+.t-legpnl { font-weight: 650; }
+.t-time { margin-left: auto; color: var(--text-3); font-size: var(--fs-2xs); }
+
+/* ---------- 持仓列表：可点，信息更全 ---------- */
+.pi {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  transition: background .1s ease;
+}
+
+.pi:last-child { border-bottom: 0; padding-bottom: 4px; }
+.pi:active { background: var(--surface-2); }
+
+.pi-av {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 700;
+  font-size: var(--fs-md);
+}
+
+.pi-l { flex: 1 1 auto; min-width: 0; }
+.pi-l b { display: block; font-size: var(--fs-base); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pi-l span { display: block; margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-3); }
+
+.pi-m { flex: none; text-align: right; }
+.pi-m b { display: block; font-size: var(--fs-base); font-weight: 650; }
+.pi-m span { display: block; font-size: var(--fs-2xs); color: var(--text-3); }
+
+.pi-r { flex: none; min-width: 62px; text-align: right; }
+.pi-r b { display: block; font-size: var(--fs-base); font-weight: 650; }
+.pi-r span { display: block; font-size: var(--fs-2xs); color: var(--text-3); }
+
+.pi .chev { flex: none; margin-left: -2px; }
+
+/* ---------- 个股 / 持仓详情 ---------- */
+.stock-hero {
+  background: linear-gradient(165deg, var(--surface-2), var(--surface));
+}
+
+.tag-held {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+
+.pos-brief {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.pos-brief > div { text-align: center; }
+.pos-brief b { display: block; font-size: var(--fs-lg); font-weight: 650; }
+.pos-brief span { font-size: var(--fs-2xs); color: var(--text-3); }
+
+.wall {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.wall img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 10px;
+  background: #0b0e13;
+  border: 1px solid var(--line);
+}
+
+.kv { margin-top: 6px; }
+
+.kv > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+
+.kv > div:last-child { border-bottom: 0; padding-bottom: 2px; }
+.kv span { color: var(--text-3); flex: none; }
+.kv b { font-weight: 600; text-align: right; }
+
+/* ---------- 看大图：更容易退出来 ---------- */
+.viewer-stage img {
+  transition: transform .16s ease-out, opacity .16s ease-out;
+}
+
+.viewer-close {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1;
+  z-index: 3;
+  transition: background .12s ease, transform .1s ease;
+}
+
+.viewer-close:active { background: rgba(255, 255, 255, .28); transform: scale(.94); }
+
+.viewer-tip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  width: max-content;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, .08);
+  color: rgba(255, 255, 255, .62);
+  left: 0;
+  right: 0;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------- 首页主数字与轻量按压反馈 ---------- */
+.hero {
+  background:
+    radial-gradient(120% 150% at 100% 0%, var(--brand-soft) 0%, transparent 58%),
+    linear-gradient(180deg, var(--surface-2), var(--surface));
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045);
+}
+
+.hero-num {
+  font-weight: 750;
+  letter-spacing: -1.4px;
+}
+
+.rec { transition: border-color .12s ease; }
+.rec:active { border-color: var(--line-strong); }
+
+.row { transition: background .1s ease; }
+.row:active { background: var(--surface-2); }
+
+.tab { transition: transform .1s ease, color .15s ease; }
+.tab:active svg { transform: scale(.9); }
+
+/* ---------- 做 T 表单一组输入 ---------- */
+[hidden] { display: none !important; }
+
+.t-inputs {
+  display: grid;
+  gap: 9px;
+  margin-top: 2px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.t-inputs .fhelp { margin: 0; }
+
+.t-inputs .field-row { gap: 8px; }
+
+/* 三段式：买入 / 卖出 / 做 T */
+.seg-lg button { font-size: var(--fs-md); }
+
+
+
 
